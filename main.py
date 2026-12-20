@@ -21,20 +21,27 @@ import os
 
 # TABLE[letter][count] == letter followed by count, for counts 0..32.
 # Only rows for 'a'..'z' are built; indexing by the raw byte value keeps
-# the hot loop free of arithmetic.
-TABLE = [None] * 97 + [
-    [chr(k) + str(n) for n in range(33)] for k in range(97, 123)
-]
+# the hot loop free of arithmetic. The count strings are built once and
+# shared by all 26 rows instead of calling str() 26 times per count,
+# which roughly halves table construction time at import.
+_COUNTS = [str(n) for n in range(33)]
+TABLE = [None] * 97 + [[chr(k) + s for s in _COUNTS] for k in range(97, 123)]
 
 
 def encode_plain(data):
-    """Encode bytes with a tight loop, one table lookup per run."""
+    """Encode bytes with a tight loop, one table lookup per run.
+
+    Iterates over ``data`` itself rather than ``data[1:]``: slicing
+    copies all but one byte, which costs real time and memory on long
+    lines. Starting ``count`` at 0 makes the first byte fall into the
+    ``byte == prev`` branch, so the loop body stays unchanged.
+    """
     out = []
     append = out.append
     table = TABLE
     prev = data[0]
-    count = 1
-    for byte in data[1:]:
+    count = 0
+    for byte in data:
         if byte == prev:
             count += 1
         else:
